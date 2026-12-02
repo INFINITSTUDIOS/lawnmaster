@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getCustomer, getUser } from "@/lib/auth";
@@ -12,7 +11,7 @@ import { stripe, stripeConfigured } from "@/lib/stripe/client";
 import { createAddonCheckout, createSubscriptionCheckout } from "@/lib/stripe/checkout";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { requestOrigin, requireTenant } from "@/lib/tenant";
+import { requireTenant, storefrontOrigin, tenantBase } from "@/lib/tenant";
 import { FREQUENCIES, type Addon, type Company, type LawnTier, type MowingPrice, type ServiceArea, type Subscription } from "@/lib/types";
 import { loadAvailability, removeUpcomingVisits } from "@/lib/visits";
 import type { Polygon } from "geojson";
@@ -179,7 +178,7 @@ export async function startSignup(input: SignupInput): Promise<SignupResult> {
       frequency: data.frequency,
       priceCents: price,
       addons: addons.map((a) => ({ name: a.name, price_cents: a.price_cents })),
-      origin: await requestOrigin(),
+      origin: await storefrontOrigin(),
     });
     if (!session.url) throw new Error("no checkout url");
     await db.from("subscriptions").update({ stripe_checkout_session_id: session.id }).eq("id", sub.id);
@@ -198,30 +197,32 @@ export async function startSignup(input: SignupInput): Promise<SignupResult> {
 
 // --------------------------------------------------------- customer account
 export async function customerLogIn(formData: FormData) {
+  const base = await tenantBase();
   await requireTenant();
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({
     email: String(formData.get("email") ?? "").trim().toLowerCase(),
     password: String(formData.get("password") ?? ""),
   });
-  if (error) back("/login", "error", "Wrong email or password.");
-  redirect("/account");
+  if (error) back(`${base}/login`, "error", "Wrong email or password.");
+  redirect(`${base}/account`);
 }
 
 export async function customerLogOut() {
   const supabase = await createClient();
   await supabase.auth.signOut();
-  redirect("/");
+  redirect(`${await tenantBase()}/`);
 }
 
 export async function orderAddon(formData: FormData) {
+  const base = await tenantBase();
   const company = await requireTenant();
   const customer = await getCustomer(company.id);
-  if (!customer) redirect("/login");
-  if (!company.stripe_charges_enabled || !stripeConfigured()) back("/account", "error", "Online ordering isn't available right now.");
+  if (!customer) redirect(`${base}/login`);
+  if (!company.stripe_charges_enabled || !stripeConfigured()) back(`${base}/account`, "error", "Online ordering isn't available right now.");
   const db = createAdminClient();
   const { data: addon } = await db.from("addon_services").select("*").eq("id", String(formData.get("addon_id") ?? "")).eq("company_id", company.id).eq("active", true).maybeSingle();
-  if (!addon) back("/account", "error", "That service is no longer offered.");
+  if (!addon) back(`${base}/account`, "error", "That service is no longer offered.");
 
   // Abandoned checkouts from before today are dropped.
   await db.from("addon_orders").delete().eq("customer_id", customer.id).eq("status", "pending").lt("created_at", new Date(Date.now() - 86_400_000).toISOString());
@@ -230,57 +231,59 @@ export async function orderAddon(formData: FormData) {
     .insert({ company_id: company.id, customer_id: customer.id, addon_id: addon.id, name: addon.name, price_cents: addon.price_cents })
     .select("id")
     .single();
-  if (!order) back("/account", "error", "Could not start the order.");
+  if (!order) back(`${base}/account`, "error", "Could not start the order.");
   let url: string | null = null;
   try {
-    const session = await createAddonCheckout({ company, customer, orderId: order.id, addon, origin: await requestOrigin() });
+    const session = await createAddonCheckout({ company, customer, orderId: order.id, addon, origin: await storefrontOrigin() });
     await db.from("addon_orders").update({ stripe_checkout_session_id: session.id }).eq("id", order.id);
     url = session.url;
   } catch (err) {
     console.error("addon checkout failed", err);
     await db.from("addon_orders").delete().eq("id", order.id);
   }
-  if (!url) back("/account", "error", "We couldn't open the payment page. Please try again.");
+  if (!url) back(`${base}/account`, "error", "We couldn't open the payment page. Please try again.");
   redirect(url);
 }
 
 /** Send the customer to Stripe's billing portal to update their card or see invoices. */
 export async function openBillingPortal() {
+  const base = await tenantBase();
   const company = await requireTenant();
   const customer = await getCustomer(company.id);
-  if (!customer) redirect("/login");
-  if (!customer.stripe_customer_id || !company.stripe_account_id) back("/account", "error", "No billing details on file yet.");
+  if (!customer) redirect(`${base}/login`);
+  if (!customer.stripe_customer_id || !company.stripe_account_id) back(`${base}/account`, "error", "No billing details on file yet.");
   let url: string | null = null;
   try {
     const session = await stripe().billingPortal.sessions.create(
-      { customer: customer.stripe_customer_id, return_url: `${await requestOrigin()}/account` },
+      { customer: customer.stripe_customer_id, return_url: `${await storefrontOrigin()}/account` },
       { stripeAccount: company.stripe_account_id },
     );
     url = session.url;
   } catch (err) {
     console.error("billing portal failed", err);
   }
-  if (!url) back("/account", "error", `Billing self-service isn't set up. Please contact ${company.name} to update your card.`);
+  if (!url) back(`${base}/account`, "error", `Billing self-service isn't set up. Please contact ${company.name} to update your card.`);
   redirect(url);
 }
 
 export async function cancelPlan() {
+  const base = await tenantBase();
   const company = await requireTenant();
   const customer = await getCustomer(company.id);
-  if (!customer) redirect("/login");
+  if (!customer) redirect(`${base}/login`);
   const db = createAdminClient();
   const { data } = await db.from("subscriptions").select("*").eq("customer_id", customer.id).in("status", ["active", "past_due"]).maybeSingle();
   const sub = data as Subscription | null;
-  if (!sub) back("/account", "error", "You don't have an active plan.");
-  if (!sub.stripe_subscription_id || !company.stripe_account_id) back("/account", "error", `Please contact ${company.name} to cancel.`);
+  if (!sub) back(`${base}/account`, "error", "You don't have an active plan.");
+  if (!sub.stripe_subscription_id || !company.stripe_account_id) back(`${base}/account`, "error", `Please contact ${company.name} to cancel.`);
   try {
     await stripe().subscriptions.cancel(sub.stripe_subscription_id, {}, { stripeAccount: company.stripe_account_id });
   } catch (err) {
     console.error("cancel failed", err);
-    back("/account", "error", `We couldn't cancel online. Please contact ${company.name}.`);
+    back(`${base}/account`, "error", `We couldn't cancel online. Please contact ${company.name}.`);
   }
   await db.from("subscriptions").update({ status: "canceled" }).eq("id", sub.id);
   await removeUpcomingVisits(db, sub.id);
-  revalidatePath("/account");
-  back("/account", "notice", "Your plan is canceled. You won't be charged again.");
+  
+  back(`${base}/account`, "notice", "Your plan is canceled. You won't be charged again.");
 }

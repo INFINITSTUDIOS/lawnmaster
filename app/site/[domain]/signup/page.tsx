@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { Notice, readNotice, type Search } from "@/components/Notice";
 import { getCustomer, getUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireTenant } from "@/lib/tenant";
+import { requireTenant, tenantBase } from "@/lib/tenant";
 import { Wizard } from "./Wizard";
 
 export default async function SignupPage({ searchParams }: { searchParams: Search }) {
@@ -13,7 +13,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Searc
   const db = createAdminClient();
   if (customer) {
     const { data: live } = await db.from("subscriptions").select("id").eq("customer_id", customer.id).in("status", ["active", "past_due"]).limit(1);
-    if (live?.length) redirect("/account");
+    if (live?.length) redirect(`${await tenantBase()}/account`);
   }
   const { data: addons } = await db.from("addon_services").select("id, name, description, price_cents").eq("company_id", company.id).eq("active", true).order("created_at");
 

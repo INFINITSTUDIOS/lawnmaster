@@ -13,6 +13,7 @@ Stack: Next.js 16 (App Router) · Supabase (Postgres, Auth, RLS, PostGIS) · Str
 | --- | --- |
 | `ROOT` (e.g. `lawnmaster.app`) | Marketing, landscaper sign-up, `/dashboard` |
 | `{slug}.ROOT` or a verified custom domain | That company's customer site (`app/site/[domain]`) |
+| `ROOT/s/{slug}` | The same customer site by path, for roots that can't have subdomains (`*.vercel.app`) |
 
 `proxy.ts` routes by hostname. Payments are **direct charges on the company's connected
 Stripe account**; `companies.platform_fee_percent` (default 0) turns on a platform fee.

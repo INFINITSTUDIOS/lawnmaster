@@ -15,7 +15,9 @@ const ROOT = "http://localhost:3000";
 const SHOP = "http://greenco-RUN.localhost:3000";
 const run = Date.now().toString(36);
 const slug = `greenco-${run}`;
-const shop = SHOP.replace("greenco-RUN", slug);
+// E2E_TENANT_ROUTING=path exercises company sites at ROOT/s/<slug> instead of <slug>.ROOT.
+const pathMode = process.env.E2E_TENANT_ROUTING === "path";
+const shop = pathMode ? `${ROOT}/s/${slug}` : SHOP.replace("greenco-RUN", slug);
 const shots = process.env.SHOTS_DIR;
 const BOX = { type: "Polygon", coordinates: [[[-97.75, 30.27], [-97.74, 30.27], [-97.74, 30.28], [-97.75, 30.28], [-97.75, 30.27]]] };
 
@@ -134,6 +136,7 @@ await visitor.getByLabel("Create a password").fill("lawn-lover-123");
 await shot(visitor, "06-review");
 await visitor.getByRole("button", { name: "Continue to payment" }).click();
 await visitor.waitForURL("**/welcome?session_id=*");
+assert.ok(visitor.url().startsWith(`${shop}/welcome`), `returned to ${visitor.url()}`);
 await visitor.getByText("You're all set!").waitFor();
 step(`customer signs up (first visit ${firstLabel}) and pays`);
 
@@ -223,6 +226,19 @@ const res = await other.goto(`${ROOT}${customerUrl}`);
 assert.equal(res.status(), 404);
 step("another company cannot see this company's customers");
 
+// Storefront navigation stays inside the storefront (matters for /s/<slug> sites).
+const guest = await newPage();
+await guest.goto(`${shop}/account`);
+await guest.waitForURL(`${shop}/login`);
+await guest.getByRole("link", { name: "Sign up for mowing" }).click();
+await guest.waitForURL(`${shop}/signup`);
+await guest.locator("header a").first().click();
+await guest.waitForURL(new RegExp(`^${shop.replace(/[.]/g, "\\.")}/?$`));
+// A client can't pick a tenant by sending the proxy's internal header.
+const forged = await fetch(`${ROOT}/login`, { headers: { "x-lm-tenant-slug": slug, "x-lm-tenant-base": `/s/${slug}` } });
+assert.ok(!(await forged.text()).includes("Log in to your account"), "forged tenant header reached a storefront");
+step("storefront links and redirects stay within the storefront; forged tenant header ignored");
+
 // ----------------------------------------------------------------- webhook
 const stripe = new Stripe("sk_test_mock");
 const sendEvent = async (event) => {
@@ -237,8 +253,10 @@ await visitor.goto(`${shop}/account`);
 await visitor.getByText("Cancel plan").click();
 await visitor.getByRole("button", { name: "Yes, cancel my plan" }).click();
 await visitor.getByText("Your plan is canceled").waitFor();
+assert.ok(visitor.url().startsWith(`${shop}/account`), `landed on ${visitor.url()}`);
 assert.equal(await visitor.getByText("Upcoming visits").count(), 0);
-const cancelCall = (await (await fetch("http://localhost:12111/__requests")).json()).find((c) => c.method === "DELETE");
+// The mock keeps requests from earlier runs, so take the most recent cancellation.
+const cancelCall = (await (await fetch("http://localhost:12111/__requests")).json()).filter((c) => c.method === "DELETE").at(-1);
 assert.match(cancelCall.path, /^\/v1\/subscriptions\/sub_mock/);
 assert.match(cancelCall.account, /^acct_mock/);
 step("customer cancels: Stripe subscription canceled on the connected account, visits removed");

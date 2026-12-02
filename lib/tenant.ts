@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { classifyHost } from "./hosts";
+import { classifyHost, TENANT_BASE_HEADER, TENANT_SLUG_HEADER } from "./hosts";
 import { createAdminClient } from "./supabase/admin";
 import type { Company } from "./types";
 
@@ -26,10 +26,26 @@ export const companyForHost = cache(async (host: string): Promise<Company | null
   return ((data as unknown as { companies: Company } | null)?.companies as Company | undefined) ?? null;
 });
 
-/** The company whose storefront this request is for, from the Host header. */
+const companyForSlug = cache(async (slug: string): Promise<Company | null> => {
+  const { data } = await createAdminClient().from("companies").select(COMPANY_COLUMNS).eq("slug", slug).maybeSingle();
+  return (data as Company | null) ?? null;
+});
+
+/**
+ * The company whose storefront this request is for: from the /s/<slug> path
+ * (header set by the proxy) or, failing that, from the Host header.
+ */
 export async function getTenant(): Promise<Company | null> {
   const h = await headers();
+  const slug = h.get(TENANT_SLUG_HEADER);
+  if (slug) return companyForSlug(slug);
   return companyForHost(h.get("host") ?? "");
+}
+
+/** Path prefix of this storefront: "/s/<slug>" on path-based sites, "" on its own host. */
+export async function tenantBase(): Promise<string> {
+  const base = (await headers()).get(TENANT_BASE_HEADER) ?? "";
+  return /^\/s\/[a-z0-9-]+$/.test(base) ? base : "";
 }
 
 export async function requireTenant(): Promise<Company> {
@@ -38,7 +54,12 @@ export async function requireTenant(): Promise<Company> {
   return company;
 }
 
-/** Origin (protocol + host) of the current request, for building return URLs. */
+/** Absolute address of this storefront's home (no trailing slash), for return URLs. */
+export async function storefrontOrigin(): Promise<string> {
+  return `${await requestOrigin()}${await tenantBase()}`;
+}
+
+/** Origin (protocol + host) of the current request. */
 export async function requestOrigin(): Promise<string> {
   const h = await headers();
   const host = h.get("host") ?? "";

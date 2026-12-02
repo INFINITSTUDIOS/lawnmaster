@@ -8,14 +8,15 @@ import { getCustomer, getUser } from "@/lib/auth";
 import { formatMoney } from "@/lib/pricing";
 import { today } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireTenant } from "@/lib/tenant";
+import { requireTenant, tenantBase } from "@/lib/tenant";
 import { FREQUENCY_LABEL, type Addon, type AddonOrder, type Subscription, type Visit } from "@/lib/types";
 import { cancelPlan, customerLogOut, openBillingPortal, orderAddon } from "../actions";
 
 export default async function AccountPage({ searchParams }: { searchParams: Search }) {
   const company = await requireTenant();
+  const base = await tenantBase();
   const user = await getUser();
-  if (!user) redirect("/login");
+  if (!user) redirect(`${base}/login`);
   const customer = await getCustomer(company.id);
   const msg = await readNotice(searchParams);
 
@@ -23,7 +24,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
     return (
       <div className="mx-auto max-w-lg px-4 py-16 text-center">
         <h1 className="text-2xl font-bold text-gray-900">You don&apos;t have a plan with {company.name} yet</h1>
-        <Link href="/signup" className="btn mt-6">Sign up for mowing</Link>
+        <Link href={`${base}/signup`} className="btn mt-6">Sign up for mowing</Link>
         <form action={customerLogOut} className="mt-4"><button className="text-sm text-gray-600 underline">Log out</button></form>
       </div>
     );
@@ -80,7 +81,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
         ) : (
           <div className="mt-2">
             <p className="text-sm text-gray-600">{sub ? "Your plan was canceled." : "You haven't finished signing up."}</p>
-            <Link href="/signup" className="btn mt-3">{sub ? "Start a new plan" : "Finish signing up"}</Link>
+            <Link href={`${base}/signup`} className="btn mt-3">{sub ? "Start a new plan" : "Finish signing up"}</Link>
           </div>
         )}
       </section>

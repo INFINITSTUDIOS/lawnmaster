@@ -50,8 +50,31 @@ export function platformUrl(path = ""): string {
   return `${protocol(root)}://${root}${path}`;
 }
 
+/** Internal request headers the proxy sets for path-based storefronts (/s/<slug>). */
+export const TENANT_SLUG_HEADER = "x-lm-tenant-slug";
+export const TENANT_BASE_HEADER = "x-lm-tenant-base";
+
+/**
+ * Whether company sites live under a path (root/s/<slug>) instead of a
+ * subdomain (<slug>.root). Needed when the root can't have subdomains, such as
+ * a *.vercel.app address. Override with NEXT_PUBLIC_TENANT_ROUTING=path|subdomain.
+ */
+export function usesPathRouting(root = rootDomain(), setting = process.env.NEXT_PUBLIC_TENANT_ROUTING): boolean {
+  if (setting === "path") return true;
+  if (setting === "subdomain") return false;
+  return root.replace(/:\d+$/, "").endsWith(".vercel.app");
+}
+
+/** Split "/s/<slug>/rest" into its slug and remaining path; null for anything else. */
+export function parseTenantPath(pathname: string): { slug: string; rest: string } | null {
+  const m = /^\/s\/([a-z0-9][a-z0-9-]{0,39})(\/.*)?$/.exec(pathname);
+  return m ? { slug: m[1], rest: m[2] ?? "" } : null;
+}
+
+/** Public address of a company's customer site. */
 export function storefrontUrl(slug: string, path = ""): string {
   const root = rootDomain();
+  if (usesPathRouting(root)) return `${protocol(root)}://${root}/s/${slug}${path}`;
   return `${protocol(root)}://${slug}.${root}${path}`;
 }
 

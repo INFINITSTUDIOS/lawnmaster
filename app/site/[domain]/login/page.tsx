@@ -3,10 +3,12 @@ import { redirect } from "next/navigation";
 import { Notice, readNotice, type Search } from "@/components/Notice";
 import { SubmitButton } from "@/components/SubmitButton";
 import { getUser } from "@/lib/auth";
+import { tenantBase } from "@/lib/tenant";
 import { customerLogIn } from "../actions";
 
 export default async function CustomerLoginPage({ searchParams }: { searchParams: Search }) {
-  if (await getUser()) redirect("/account");
+  const base = await tenantBase();
+  if (await getUser()) redirect(`${base}/account`);
   const msg = await readNotice(searchParams);
   return (
     <div className="mx-auto max-w-md px-4 py-14">
@@ -24,7 +26,7 @@ export default async function CustomerLoginPage({ searchParams }: { searchParams
         <SubmitButton className="btn w-full" pendingText="Logging in…">Log in</SubmitButton>
       </form>
       <p className="mt-4 text-center text-sm text-gray-600">
-        New customer? <Link href="/signup" className="font-medium text-brand hover:underline">Sign up for mowing</Link>
+        New customer? <Link href={`${base}/signup`} className="font-medium text-brand hover:underline">Sign up for mowing</Link>
       </p>
     </div>
   );

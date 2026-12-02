@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { formatMoney } from "@/lib/pricing";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireTenant } from "@/lib/tenant";
+import { requireTenant, tenantBase } from "@/lib/tenant";
 import { FREQUENCIES, FREQUENCY_LABEL, type Addon, type Frequency } from "@/lib/types";
 
 export default async function StorefrontHome() {
   const company = await requireTenant();
+  const base = await tenantBase();
   const db = createAdminClient();
   const [{ data: prices }, { data: addons }, { data: areas }] = await Promise.all([
     db.from("mowing_prices").select("frequency, price_cents, service_areas!inner(active)").eq("company_id", company.id).eq("service_areas.active", true),
@@ -30,7 +31,7 @@ export default async function StorefrontHome() {
             Enter your address, pick how often we mow, and choose your first day. It takes about two minutes.
           </p>
           {open ? (
-            <Link href="/signup" className="btn mt-8 px-7 py-3 text-base">Check my address</Link>
+            <Link href={`${base}/signup`} className="btn mt-8 px-7 py-3 text-base">Check my address</Link>
           ) : (
             <p className="mx-auto mt-8 max-w-md rounded-lg border border-brand-line bg-white px-4 py-3 text-sm text-gray-700">
               Online sign-up is opening soon.{company.phone ? ` Call us on ${company.phone} in the meantime.` : ""}
